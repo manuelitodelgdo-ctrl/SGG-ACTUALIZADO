@@ -1,0 +1,124 @@
+
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>SGG Premium - Registro</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+    <button id="themeBtn" class="theme" type="button" onclick="cambiarTema()">🌙</button>
+
+    <div class="container">
+
+        <div class="card">
+
+            <div class="logo">
+                <h1>💰 SGG Premium</h1>
+                <p>Sistema de Gestión de Gastos</p>
+            </div>
+
+            <h2>Crear una cuenta</h2>
+
+            <p>Completá tus datos para registrarte.</p>
+
+            <form id="registerForm">
+
+                <input type="text" id="regNombre" placeholder="Nombre" required>
+
+                <input type="text" id="regApellido" placeholder="Apellido" required>
+
+                <input type="date" id="regFecha" required>
+
+                <input type="text" id="regUsuario" placeholder="Usuario" required>
+
+                <input type="email" id="regCorreo" placeholder="Correo electrónico" required>
+
+                <div class="password-container">
+                    <input type="password" id="regPass" placeholder="Contraseña" required>
+                    <button type="button" onclick="mostrarPassword('regPass', this)" class="btn-dark">
+                        Mostrar
+                    </button>
+                </div>
+
+                <div id="requisitosPass">
+                    <p id="reqLargo">✖ Mínimo 8 caracteres</p>
+                    <p id="reqMayus">✖ Una mayúscula</p>
+                    <p id="reqMinus">✖ Una minúscula</p>
+                    <p id="reqNumero">✖ Un número</p>
+                    <p id="reqSimbolo">✖ Un símbolo</p>
+                </div>
+
+                <div class="password-container">
+                    <input type="password" id="regRepetirPass" placeholder="Repetir contraseña" required>
+                    <button type="button" onclick="mostrarPassword('regRepetirPass', this)" class="btn-dark">
+                        Mostrar
+                    </button>
+                </div>
+
+                <button type="submit" class="btn-gold">
+                    Crear Cuenta
+                </button>
+
+            </form>
+
+            <p id="msg"></p>
+
+            <p>
+                <a href="index.html">Volver al inicio de sesión</a>
+            </p>
+
+        </div>
+
+    </div>
+
+    <script>
+        function mostrarPassword(id, boton) {
+            const campo = document.getElementById(id);
+
+            if (campo.type === "password") {
+                campo.type = "text";
+                boton.textContent = "Ocultar";
+            } else {
+                campo.type = "password";
+                boton.textContent = "Mostrar";
+            }
+        }
+
+        function aplicarTema() {
+            const tema = localStorage.getItem("tema");
+            const boton = document.getElementById("themeBtn");
+
+            if (tema === "oscuro") {
+                document.body.classList.add("dark");
+                boton.textContent = "☀️";
+            } else {
+                document.body.classList.remove("dark");
+                boton.textContent = "🌙";
+            }
+        }
+
+        function cambiarTema() {
+            const oscuro = document.body.classList.toggle("dark");
+
+            localStorage.setItem("tema", oscuro ? "oscuro" : "claro");
+
+            document.getElementById("themeBtn").textContent =
+                oscuro ? "☀️" : "🌙";
+        }
+
+        aplicarTema();
+    </script>
+
+    <script src="js/registro.js"></script>
+
+</body>
+</html>

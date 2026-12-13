@@ -1,0 +1,156 @@
+
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>SGG Premium</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+    <button id="themeBtn" class="theme">🌙</button>
+
+    <div id="feliz">
+        <h1>🎉 Bienvenido a SGG Premium</h1>
+    </div>
+
+    <div class="container">
+
+        <div id="auth" class="card">
+
+            <div class="logo">
+                <h1>💰 SGG Premium</h1>
+                <p>Sistema de Gestión de Gastos</p>
+            </div>
+
+            <div id="acceso">
+
+                <h2>Iniciar Sesión</h2>
+
+                <input id="loginUser" placeholder="Usuario">
+
+                <div class="password-container">
+                    <input id="loginPass" type="password" placeholder="Contraseña">
+
+                    <button type="button" class="btn-dark"
+                        onclick="mostrarPassword('loginPass', this)">
+                        Mostrar
+                    </button>
+                </div>
+
+                <button class="btn-gold" onclick="login()">
+                    Ingresar
+                </button>
+
+                <p>¿Todavía no tenés una cuenta?</p>
+
+                <button onclick="window.location.href='registro.html'">
+                    Crear Cuenta
+                </button>
+
+                <p>¿Olvidaste tu contraseña?</p>
+
+                <button onclick="window.location.href='recuperar.html'">
+                    Recuperar contraseña
+                </button>
+
+                <p id="msg"></p>
+
+            </div>
+
+        </div>
+
+        <div id="panel" class="card hidden">
+
+            <h1 id="saludo"></h1>
+
+            <div class="dashboard">
+
+                <div class="box">
+                    <h3>Total Gastado</h3>
+                    <h2>$ <span id="total">0</span></h2>
+                </div>
+
+                <div class="box">
+                    <h3>Cantidad Gastos</h3>
+                    <h2 id="cantidad">0</h2>
+                </div>
+
+                <div class="box">
+                    <h3>Estado</h3>
+                    <h2>Activo</h2>
+                </div>
+
+            </div>
+
+            <div style="margin-top:25px;">
+
+                <h2>➕ Registrar Gasto</h2>
+
+                <input id="concepto" placeholder="Concepto del gasto">
+
+                <input id="monto" type="number" placeholder="Monto">
+
+                <select id="categoria">
+                    <option>Comida</option>
+                    <option>Transporte</option>
+                    <option>Hogar</option>
+                    <option>Educación</option>
+                    <option>Ocio</option>
+                    <option>Otros</option>
+                </select>
+
+                <button class="btn-gold" onclick="agregarGasto()">
+                    Guardar Gasto
+                </button>
+
+            </div>
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Concepto</th>
+                        <th>Monto</th>
+                        <th>Categoría</th>
+                        <th>Eliminar</th>
+                    </tr>
+                </thead>
+
+                <tbody id="tablaGastos"></tbody>
+
+            </table>
+
+            <button class="btn-dark" onclick="cerrarSesion()" style="margin-top:20px;">
+                🚪 Cerrar Sesión
+            </button>
+
+        </div>
+
+    </div>
+
+    <script>
+        function mostrarPassword(id, boton) {
+            const campo = document.getElementById(id);
+
+            if (campo.type === "password") {
+                campo.type = "text";
+                boton.textContent = "Ocultar";
+            } else {
+                campo.type = "password";
+                boton.textContent = "Mostrar";
+            }
+        }
+    </script>
+
+    <script src="js/script.js"></script>
+
+</body>
+</html>
