@@ -15,7 +15,7 @@
 
 <body>
 
-    <button id="themeBtn" class="theme">🌙</button>
+    <button id="themeBtn" class="theme" type="button">🌙</button>
 
     <div id="feliz">
         <h1>🎉 Bienvenido a SGG Premium</h1>
@@ -96,7 +96,7 @@
 
                 <input id="concepto" placeholder="Concepto del gasto">
 
-                <input id="monto" type="number" placeholder="Monto">
+                <input id="monto" type="number" min="0.01" step="0.01" placeholder="Monto">
 
                 <select id="categoria">
                     <option>Comida</option>
@@ -120,7 +120,7 @@
                         <th>Concepto</th>
                         <th>Monto</th>
                         <th>Categoría</th>
-                        <th>Eliminar</th>
+                        <th>Acciones</th>
                     </tr>
                 </thead>
 
