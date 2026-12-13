@@ -4,6 +4,8 @@ function verUsuarios() {
     alert(JSON.stringify(obtenerUsuarios()));
 }
 
+// ELEMENTOS PRINCIPALES
+
 const auth = document.getElementById("auth");
 const panel = document.getElementById("panel");
 const msg = document.getElementById("msg");
@@ -20,16 +22,12 @@ let intervaloBloqueo = null;
 function obtenerUsuarios() {
     let usuarios = JSON.parse(localStorage.getItem("usuarios_sgg") || "null");
 
-    // Si todavía no existe la nueva clave, recuperar las cuentas anteriores.
     if (!Array.isArray(usuarios)) {
         usuarios = JSON.parse(localStorage.getItem("usuarios") || "[]");
     }
 
-    if (!Array.isArray(usuarios)) {
-        usuarios = [];
-    }
+    if (!Array.isArray(usuarios)) usuarios = [];
 
-    // Guardar la lista en la nueva clave y mantener compatibilidad.
     localStorage.setItem("usuarios_sgg", JSON.stringify(usuarios));
     localStorage.setItem("usuarios", JSON.stringify(usuarios));
 
@@ -41,7 +39,7 @@ function guardarUsuarios(lista) {
     localStorage.setItem("usuarios", JSON.stringify(lista));
 }
 
-// VALIDACION DE CONTRASEÑAS
+// VALIDAR CONTRASEÑA
 
 function validarRequisitos(password, prefijo) {
     const requisitos = [
@@ -57,21 +55,15 @@ function validarRequisitos(password, prefijo) {
 
         if (elemento) {
             const texto = elemento.textContent.substring(2);
-
-            if (req.cumple) {
-                elemento.innerHTML = "✔ " + texto;
-                elemento.style.color = "green";
-            } else {
-                elemento.innerHTML = "✖ " + texto;
-                elemento.style.color = "red";
-            }
+            elemento.innerHTML = (req.cumple ? "✔ " : "✖ ") + texto;
+            elemento.style.color = req.cumple ? "green" : "red";
         }
     });
 
     return requisitos.every(req => req.cumple);
 }
 
-// ACTUALIZAR INDICADORES EN TIEMPO REAL
+// INDICADORES DE CONTRASEÑA
 
 const campoRegistro = document.getElementById("regPass");
 
@@ -89,7 +81,7 @@ if (campoRecuperacion) {
     });
 }
 
-// REGISTRO DE USUARIO
+// REGISTRO
 
 function registrar() {
     const nombre = document.getElementById("regNombre").value.trim();
@@ -103,7 +95,7 @@ function registrar() {
     const letras = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü\s]+$/;
 
     if (!nombre || !apellido || !fecha || !usuario || !correo || !password || !repetir) {
-        msg.innerHTML = "Completa todos los campos";
+        msg.innerHTML = "Completá todos los campos";
         return;
     }
 
@@ -116,7 +108,6 @@ function registrar() {
     const hoy = new Date();
 
     let edad = hoy.getFullYear() - nacimiento.getFullYear();
-
     const diferencia = hoy.getMonth() - nacimiento.getMonth();
 
     if (diferencia < 0 || (diferencia === 0 && hoy.getDate() < nacimiento.getDate())) {
@@ -124,7 +115,7 @@ function registrar() {
     }
 
     if (edad < 14 || nacimiento > hoy || isNaN(nacimiento.getTime())) {
-        msg.innerHTML = "Debes tener al menos 14 años";
+        msg.innerHTML = "Debés tener al menos 14 años";
         return;
     }
 
@@ -157,33 +148,23 @@ function registrar() {
         return;
     }
 
-    usuarios.push({
-        nombre,
-        apellido,
-        fecha,
-        usuario,
-        correo,
-        password
-    });
-
+    usuarios.push({ nombre, apellido, fecha, usuario, correo, password });
     guardarUsuarios(usuarios);
 
     msg.innerHTML = "Cuenta creada correctamente";
 }
 
-// RECUPERAR CONTRASEÑA
+// RECUPERACIÓN DE CONTRASEÑA
 
 function mostrarRecuperacion() {
     document.getElementById("acceso").classList.add("hidden");
     document.getElementById("recuperacion").classList.remove("hidden");
-
     msg.innerHTML = "";
 }
 
 function volverLogin() {
     document.getElementById("recuperacion").classList.add("hidden");
     document.getElementById("acceso").classList.remove("hidden");
-
     msg.innerHTML = "";
 }
 
@@ -193,7 +174,7 @@ function recuperarPassword() {
     const repetir = document.getElementById("recRepetirPass").value;
 
     if (!correo || !password || !repetir) {
-        msg.innerHTML = "Completa todos los campos";
+        msg.innerHTML = "Completá todos los campos";
         return;
     }
 
@@ -231,7 +212,6 @@ function recuperarPassword() {
     }
 
     usuarios[indice].password = password;
-
     guardarUsuarios(usuarios);
 
     msg.innerHTML = "Contraseña cambiada correctamente";
@@ -243,23 +223,19 @@ function recuperarPassword() {
     validarRequisitos("", "rec");
 }
 
-// BLOQUEO DE INICIO DE SESION
+// BLOQUEO DE INICIO DE SESIÓN
 
 function iniciarBloqueoLogin() {
     const tiempoFinal = Number(localStorage.getItem("bloqueoLoginHasta"));
 
-    if (intervaloBloqueo) {
-        clearInterval(intervaloBloqueo);
-    }
+    if (intervaloBloqueo) clearInterval(intervaloBloqueo);
 
     botonLogin.disabled = true;
     botonLogin.style.opacity = "0.5";
     botonLogin.style.cursor = "not-allowed";
 
     function actualizarCuentaRegresiva() {
-        const segundosRestantes = Math.ceil(
-            (tiempoFinal - Date.now()) / 1000
-        );
+        const segundosRestantes = Math.ceil((tiempoFinal - Date.now()) / 1000);
 
         if (segundosRestantes <= 0) {
             clearInterval(intervaloBloqueo);
@@ -282,15 +258,12 @@ function iniciarBloqueoLogin() {
     }
 
     actualizarCuentaRegresiva();
-
     intervaloBloqueo = setInterval(actualizarCuentaRegresiva, 1000);
 }
 
-// INICIO DE SESION
+// INICIO DE SESIÓN
 
 function login() {
-
-    // Comprobar si todavía existe un bloqueo.
     const tiempoFinal = Number(localStorage.getItem("bloqueoLoginHasta"));
 
     if (tiempoFinal && Date.now() < tiempoFinal) {
@@ -313,35 +286,23 @@ function login() {
     );
 
     if (!encontrado) {
-
         let intentos = Number(localStorage.getItem("intentosLogin")) || 0;
-
         intentos++;
 
         if (intentos >= 3) {
-
-            const nuevoBloqueo = Date.now() + 30000;
-
-            localStorage.setItem("bloqueoLoginHasta", nuevoBloqueo);
+            localStorage.setItem("bloqueoLoginHasta", Date.now() + 30000);
             localStorage.removeItem("intentosLogin");
-
             iniciarBloqueoLogin();
-
         } else {
-
             localStorage.setItem("intentosLogin", intentos);
-
-            msg.innerHTML = "Usuario o contraseña incorrectos. Intentos: " +
-                intentos + " de 3.";
+            msg.innerHTML = "Usuario o contraseña incorrectos. Intentos: " + intentos + " de 3.";
         }
 
         return;
     }
 
-    // Si el inicio de sesión es correcto, reiniciar los intentos.
     localStorage.removeItem("intentosLogin");
     localStorage.removeItem("bloqueoLoginHasta");
-
     localStorage.setItem("usuarioActivo", usuario);
 
     mostrarPanel();
@@ -363,42 +324,38 @@ function mostrarPanel() {
     cargarGastos();
 }
 
-// GASTOS
+// GASTOS: CREAR, CONSULTAR, MODIFICAR Y ELIMINAR
 
 function obtenerGastos() {
     const usuario = localStorage.getItem("usuarioActivo");
 
-    return JSON.parse(
-        localStorage.getItem("gastos_" + usuario) || "[]"
-    );
+    return JSON.parse(localStorage.getItem("gastos_" + usuario) || "[]");
 }
 
 function guardarGastos(gastos) {
     const usuario = localStorage.getItem("usuarioActivo");
 
-    localStorage.setItem(
-        "gastos_" + usuario,
-        JSON.stringify(gastos)
-    );
+    localStorage.setItem("gastos_" + usuario, JSON.stringify(gastos));
 }
 
 function agregarGasto() {
-    const concepto = document.getElementById("concepto").value;
-    const monto = document.getElementById("monto").value;
+    const concepto = document.getElementById("concepto").value.trim();
+    const monto = Number(document.getElementById("monto").value);
     const categoria = document.getElementById("categoria").value;
 
-    if (!concepto || !monto) {
-        alert("Completa todos los campos");
+    if (!concepto || !document.getElementById("monto").value.trim()) {
+        alert("Completá todos los campos");
+        return;
+    }
+
+    if (!Number.isFinite(monto) || monto <= 0) {
+        alert("Ingresá un monto válido mayor que cero");
         return;
     }
 
     let gastos = obtenerGastos();
 
-    gastos.push({
-        concepto,
-        monto: Number(monto),
-        categoria
-    });
+    gastos.push({ concepto, monto, categoria });
 
     guardarGastos(gastos);
 
@@ -408,14 +365,90 @@ function agregarGasto() {
     cargarGastos();
 }
 
+// MODIFICAR GASTO
+
+function editarGasto(i) {
+    let gastos = obtenerGastos();
+    const gasto = gastos[i];
+
+    if (!gasto) return;
+
+    const nuevoConcepto = prompt("Modificar concepto:", gasto.concepto);
+
+    if (nuevoConcepto === null) return;
+
+    if (!nuevoConcepto.trim()) {
+        alert("El concepto no puede estar vacío");
+        return;
+    }
+
+    const nuevoMontoTexto = prompt("Modificar monto:", gasto.monto);
+
+    if (nuevoMontoTexto === null) return;
+
+    const nuevoMonto = Number(nuevoMontoTexto);
+
+    if (!Number.isFinite(nuevoMonto) || nuevoMonto <= 0) {
+        alert("Ingresá un monto válido mayor que cero");
+        return;
+    }
+
+    const categorias = ["Comida", "Transporte", "Hogar", "Educación", "Ocio", "Otros"];
+
+    const nuevaCategoria = prompt(
+        "Modificar categoría:\n" + categorias.join(", "),
+        gasto.categoria
+    );
+
+    if (nuevaCategoria === null) return;
+
+    if (!categorias.includes(nuevaCategoria)) {
+        alert("La categoría no es válida");
+        return;
+    }
+
+    gastos[i] = {
+        concepto: nuevoConcepto.trim(),
+        monto: nuevoMonto,
+        categoria: nuevaCategoria
+    };
+
+    guardarGastos(gastos);
+    cargarGastos();
+
+    alert("Gasto modificado correctamente");
+}
+
+// ELIMINAR GASTO
+
 function eliminarGasto(i) {
     let gastos = obtenerGastos();
+
+    if (!gastos[i]) return;
+
+    if (!confirm("¿Estás seguro de que querés eliminar este gasto?")) {
+        return;
+    }
 
     gastos.splice(i, 1);
 
     guardarGastos(gastos);
     cargarGastos();
 }
+
+// EVITAR QUE EL CONCEPTO INGRESE CÓDIGO HTML
+
+function escaparHTML(texto) {
+    return String(texto).replace(/[&<>"']/g, caracter => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+    })[caracter]);
+}
+
+// MOSTRAR GASTOS Y ACTUALIZAR TOTALES
 
 function cargarGastos() {
     const tabla = document.getElementById("tablaGastos");
@@ -426,16 +459,21 @@ function cargarGastos() {
     let total = 0;
 
     gastos.forEach((gasto, index) => {
-        total += gasto.monto;
+        total += Number(gasto.monto);
 
         tabla.innerHTML += `
             <tr>
-                <td>${gasto.concepto}</td>
-                <td>$${gasto.monto}</td>
-                <td>${gasto.categoria}</td>
+                <td>${escaparHTML(gasto.concepto)}</td>
+                <td>$${Number(gasto.monto).toFixed(2)}</td>
+                <td>${escaparHTML(gasto.categoria)}</td>
                 <td>
+                    <button onclick="editarGasto(${index})"
+                    style="background:#d4af37;color:black;padding:8px;border-radius:8px;">
+                        Editar
+                    </button>
+
                     <button onclick="eliminarGasto(${index})"
-                    style="background:red;color:white;border:none;padding:8px;border-radius:8px;cursor:pointer;">
+                    style="background:red;color:white;padding:8px;border-radius:8px;">
                         Eliminar
                     </button>
                 </td>
@@ -443,9 +481,11 @@ function cargarGastos() {
         `;
     });
 
-    document.getElementById("total").innerText = total;
+    document.getElementById("total").innerText = total.toFixed(2);
     document.getElementById("cantidad").innerText = gastos.length;
 }
+
+// CERRAR SESIÓN
 
 function cerrarSesion() {
     localStorage.removeItem("usuarioActivo");
@@ -468,11 +508,7 @@ function aplicarTema() {
         document.body.classList.contains("dark") ? "☀️" : "🌙";
 }
 
-// CARGAR TEMA GUARDADO
-
 aplicarTema();
-
-// BOTON DE CAMBIO DE TEMA
 
 document.getElementById("themeBtn").addEventListener("click", () => {
     const oscuro = document.body.classList.toggle("dark");
@@ -483,13 +519,13 @@ document.getElementById("themeBtn").addEventListener("click", () => {
         oscuro ? "☀️" : "🌙";
 });
 
-// MANTENER SESION
+// MANTENER SESIÓN
 
 if (localStorage.getItem("usuarioActivo")) {
     mostrarPanel();
 }
 
-// COMPROBAR SI HAY UN BLOQUEO ACTIVO AL ABRIR LA PAGINA
+// COMPROBAR BLOQUEO ACTIVO
 
 if (localStorage.getItem("bloqueoLoginHasta")) {
     iniciarBloqueoLogin();
