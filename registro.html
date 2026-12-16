@@ -11,14 +11,30 @@
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="css/style.css">
+
+    <style>
+        .visually-hidden {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+    </style>
 </head>
 
 <body>
 
-    <button id="themeBtn" class="theme" type="button" onclick="cambiarTema()">🌙</button>
+    <button id="themeBtn" class="theme" type="button"
+        onclick="cambiarTema()" aria-label="Cambiar tema">
+        🌙
+    </button>
 
-    <div class="container">
-
+    <main class="container">
         <div class="card">
 
             <div class="logo">
@@ -32,18 +48,25 @@
 
             <form id="registerForm">
 
+                <label class="visually-hidden" for="regNombre">Nombre</label>
                 <input type="text" id="regNombre" placeholder="Nombre" required>
 
+                <label class="visually-hidden" for="regApellido">Apellido</label>
                 <input type="text" id="regApellido" placeholder="Apellido" required>
 
+                <label class="visually-hidden" for="regFecha">Fecha de nacimiento</label>
                 <input type="date" id="regFecha" required>
 
+                <label class="visually-hidden" for="regUsuario">Usuario</label>
                 <input type="text" id="regUsuario" placeholder="Usuario" required>
 
+                <label class="visually-hidden" for="regCorreo">Correo electrónico</label>
                 <input type="email" id="regCorreo" placeholder="Correo electrónico" required>
 
                 <div class="password-container">
+                    <label class="visually-hidden" for="regPass">Contraseña</label>
                     <input type="password" id="regPass" placeholder="Contraseña" required>
+
                     <button type="button" onclick="mostrarPassword('regPass', this)" class="btn-dark">
                         Mostrar
                     </button>
@@ -58,7 +81,9 @@
                 </div>
 
                 <div class="password-container">
+                    <label class="visually-hidden" for="regRepetirPass">Repetir contraseña</label>
                     <input type="password" id="regRepetirPass" placeholder="Repetir contraseña" required>
+
                     <button type="button" onclick="mostrarPassword('regRepetirPass', this)" class="btn-dark">
                         Mostrar
                     </button>
@@ -77,8 +102,7 @@
             </p>
 
         </div>
-
-    </div>
+    </main>
 
     <script>
         function mostrarPassword(id, boton) {
