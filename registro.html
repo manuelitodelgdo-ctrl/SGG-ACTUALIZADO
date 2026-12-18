@@ -8,6 +8,9 @@
 
     <title>SGG Premium - Registro</title>
 
+    <!-- Aislamiento necesario para SQLite OPFS -->
+    <script src="./coi-serviceworker.js"></script>
+
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="css/style.css">
@@ -153,7 +156,6 @@
         aplicarTema();
     </script>
 
-    <!-- Registro conectado con Supabase mediante módulos JavaScript -->
     <script type="module" src="js/registro.js"></script>
 
 </body>
