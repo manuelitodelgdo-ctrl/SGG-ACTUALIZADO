@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-    base: '/SGG/',
+    base: '/SGG-ACTUALIZADO/',
 
     optimizeDeps: {
         exclude: ['@sqlite.org/sqlite-wasm']
