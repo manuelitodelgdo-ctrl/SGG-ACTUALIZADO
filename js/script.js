@@ -1311,25 +1311,30 @@ async function mostrarPanel() {
 
 async function cerrarSesion() {
     try {
-        const { error } = await supabase.auth.signOut();
+        // Cierra la sesión solamente en este dispositivo.
+        await supabase.auth.signOut({
+            scope: "local"
+        });
 
-        if (error) {
-            throw error;
-        }
+    } catch (error) {
+        console.error(
+            "Error al cerrar la sesión de Supabase:",
+            error
+        );
 
+    } finally {
+        // Limpia los datos locales de la sesión del SGG.
         aplicacionLista = false;
+
+        if (temporizadorSincronizacion) {
+            clearTimeout(temporizadorSincronizacion);
+            temporizadorSincronizacion = null;
+        }
 
         localStorage.removeItem("usuarioActivo");
         localStorage.removeItem("usuarioActivoId");
 
         location.reload();
-
-    } catch (error) {
-        console.error(error);
-
-        alert(
-            "No se pudo cerrar la sesión: " + error.message
-        );
     }
 }
 
