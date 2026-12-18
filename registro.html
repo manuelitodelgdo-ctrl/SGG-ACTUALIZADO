@@ -38,7 +38,7 @@
         <div class="card">
 
             <div class="logo">
-                <h1>💰 SGG Premium</h1>
+                <h1>SGG Premium</h1>
                 <p>Sistema de Gestión de Gastos</p>
             </div>
 
@@ -49,25 +49,32 @@
             <form id="registerForm">
 
                 <label class="visually-hidden" for="regNombre">Nombre</label>
-                <input type="text" id="regNombre" placeholder="Nombre" required>
+                <input type="text" id="regNombre"
+                    placeholder="Nombre" required>
 
                 <label class="visually-hidden" for="regApellido">Apellido</label>
-                <input type="text" id="regApellido" placeholder="Apellido" required>
+                <input type="text" id="regApellido"
+                    placeholder="Apellido" required>
 
                 <label class="visually-hidden" for="regFecha">Fecha de nacimiento</label>
                 <input type="date" id="regFecha" required>
 
                 <label class="visually-hidden" for="regUsuario">Usuario</label>
-                <input type="text" id="regUsuario" placeholder="Usuario" required>
+                <input type="text" id="regUsuario"
+                    placeholder="Usuario" required>
 
                 <label class="visually-hidden" for="regCorreo">Correo electrónico</label>
-                <input type="email" id="regCorreo" placeholder="Correo electrónico" required>
+                <input type="email" id="regCorreo"
+                    placeholder="Correo electrónico" required>
 
                 <div class="password-container">
                     <label class="visually-hidden" for="regPass">Contraseña</label>
-                    <input type="password" id="regPass" placeholder="Contraseña" required>
+                    <input type="password" id="regPass"
+                        placeholder="Contraseña" autocomplete="new-password" required>
 
-                    <button type="button" onclick="mostrarPassword('regPass', this)" class="btn-dark">
+                    <button type="button"
+                        onclick="mostrarPassword('regPass', this)"
+                        class="btn-dark">
                         Mostrar
                     </button>
                 </div>
@@ -82,9 +89,13 @@
 
                 <div class="password-container">
                     <label class="visually-hidden" for="regRepetirPass">Repetir contraseña</label>
-                    <input type="password" id="regRepetirPass" placeholder="Repetir contraseña" required>
+                    <input type="password" id="regRepetirPass"
+                        placeholder="Repetir contraseña"
+                        autocomplete="new-password" required>
 
-                    <button type="button" onclick="mostrarPassword('regRepetirPass', this)" class="btn-dark">
+                    <button type="button"
+                        onclick="mostrarPassword('regRepetirPass', this)"
+                        class="btn-dark">
                         Mostrar
                     </button>
                 </div>
@@ -95,7 +106,7 @@
 
             </form>
 
-            <p id="msg"></p>
+            <p id="msg" role="status" aria-live="polite"></p>
 
             <p>
                 <a href="index.html">Volver al inicio de sesión</a>
@@ -142,7 +153,8 @@
         aplicarTema();
     </script>
 
-    <script src="js/registro.js"></script>
+    <!-- Registro conectado con Supabase mediante módulos JavaScript -->
+    <script type="module" src="js/registro.js"></script>
 
 </body>
 </html>

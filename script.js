@@ -1,10 +1,25 @@
 
-function verUsuarios() {
-    console.log(obtenerUsuarios());
-    alert(JSON.stringify(obtenerUsuarios()));
-}
+import {
+    iniciarBaseDatos,
+    listarMovimientos,
+    agregarMovimiento,
+    modificarMovimiento,
+    eliminarMovimiento as eliminarMovimientoDB,
+    restaurarMovimiento,
+    migrarMovimientos,
+    exportarBaseUsuario,
+    obtenerInformes
+} from "./db.js";
 
-// ELEMENTOS PRINCIPALES
+import { supabase } from "./supabase.js";
+
+import {
+    sincronizarMovimientos,
+    descargarYRestaurarRespaldo
+} from "./sync.js";
+
+const CLOUD_NAME = "nprv2wb8";
+const UPLOAD_PRESET = "sgg_comprobantes";
 
 const auth = document.getElementById("auth");
 const panel = document.getElementById("panel");
@@ -13,33 +28,386 @@ const saludo = document.getElementById("saludo");
 const feliz = document.getElementById("feliz");
 
 const botonLogin = document.querySelector('button[onclick="login()"]');
-const textoOriginalLogin = botonLogin.textContent.trim();
+const textoOriginalLogin = botonLogin
+    ? botonLogin.textContent.trim()
+    : "Ingresar";
 
 let intervaloBloqueo = null;
+let graficoCategorias = null;
+let graficoComparacion = null;
+let graficoMensual = null;
+let promesaInicioSQLite = null;
 
-// USUARIOS
+let aplicacionLista = false;
+let temporizadorSincronizacion = null;
 
-function obtenerUsuarios() {
-    let usuarios = JSON.parse(localStorage.getItem("usuarios_sgg") || "null");
+// ========================================
+// SQLITE Y MIGRACIÓN DE MOVIMIENTOS
+// ========================================
 
-    if (!Array.isArray(usuarios)) {
-        usuarios = JSON.parse(localStorage.getItem("usuarios") || "[]");
+function asegurarSQLite() {
+    if (!promesaInicioSQLite) {
+        promesaInicioSQLite = iniciarBaseDatos();
     }
 
-    if (!Array.isArray(usuarios)) usuarios = [];
+    return promesaInicioSQLite;
+}
+
+function generarId() {
+    return crypto.randomUUID
+        ? crypto.randomUUID()
+        : String(Date.now() + Math.random());
+}
+
+function claveGastosUsuario(usuario) {
+    return "gastos_" + usuario;
+}
+
+function claveMigracion(usuario) {
+    return "sgg_sqlite_migrado_" + usuario;
+}
+
+function normalizarMovimiento(gasto) {
+    return {
+        id: String(gasto.id || generarId()),
+        tipo: ["ingreso", "egreso"].includes(gasto.tipo)
+            ? gasto.tipo
+            : "egreso",
+        concepto: String(gasto.concepto || ""),
+        monto: Number(gasto.monto) || 0,
+        categoria: gasto.categoria || "Otros",
+        fecha: gasto.fecha || fechaHoy(),
+        comprobante: gasto.comprobante || "",
+        eliminado: Boolean(gasto.eliminado),
+        fechaEliminacion:
+            gasto.fechaEliminacion ||
+            gasto.fecha_eliminacion ||
+            null
+    };
+}
+
+async function prepararMovimientosUsuario(usuario) {
+    if (!usuario) {
+        throw new Error("No hay un usuario activo.");
+    }
+
+    await asegurarSQLite();
+
+    if (localStorage.getItem(claveMigracion(usuario)) !== "1") {
+        let antiguos = [];
+
+        try {
+            antiguos = JSON.parse(
+                localStorage.getItem(claveGastosUsuario(usuario)) || "[]"
+            );
+        } catch {
+            antiguos = [];
+        }
+
+        if (!Array.isArray(antiguos)) {
+            antiguos = [];
+        }
+
+        const movimientos = antiguos.map(normalizarMovimiento);
+
+        await migrarMovimientos(usuario, movimientos);
+
+        localStorage.setItem(claveMigracion(usuario), "1");
+    }
+}
+
+async function obtenerGastos() {
+    const usuario = localStorage.getItem("usuarioActivo");
+
+    await prepararMovimientosUsuario(usuario);
+
+    const filas = await listarMovimientos(usuario);
+
+    return filas.map(gasto => ({
+        ...gasto,
+        monto: Number(gasto.monto),
+        eliminado: Boolean(gasto.eliminado),
+        fechaEliminacion: gasto.fecha_eliminacion || null
+    }));
+}
+
+// ========================================
+// SINCRONIZACIÓN CON SUPABASE
+// ========================================
+
+function mostrarEstadoSincronizacion(texto, error = false) {
+    const mensaje = document.getElementById("mensajeMovimiento");
+
+    if (!mensaje) return;
+
+    mensaje.textContent = texto;
+    mensaje.style.color = error ? "red" : "";
+}
+
+async function sincronizarNube() {
+    const usuarioId = localStorage.getItem("usuarioActivoId");
+    const usuario = localStorage.getItem("usuarioActivo");
+
+    if (!usuarioId || !usuario) {
+        throw new Error("No hay una sesión válida para sincronizar.");
+    }
+
+    return sincronizarMovimientos(usuarioId, usuario);
+}
+
+async function restaurarRespaldoNube() {
+    const usuarioId = localStorage.getItem("usuarioActivoId");
+    const usuario = localStorage.getItem("usuarioActivo");
+
+    if (!usuarioId || !usuario) {
+        throw new Error("No hay una sesión válida para restaurar.");
+    }
+
+    try {
+        mostrarEstadoSincronizacion(
+            "Descargando respaldo desde la nube..."
+        );
+
+        const resultado = await descargarYRestaurarRespaldo(
+            usuarioId,
+            usuario
+        );
+
+        if (!resultado.restaurado) {
+            mostrarEstadoSincronizacion(resultado.motivo);
+            return resultado;
+        }
+
+        await cargarGastos();
+
+        mostrarEstadoSincronizacion(
+            "Respaldo descargado y restaurado correctamente."
+        );
+
+        console.log("Resultado de la restauración:", resultado);
+
+        return resultado;
+
+    } catch (error) {
+        console.error("Error al restaurar el respaldo:", error);
+
+        mostrarEstadoSincronizacion(
+            "No se pudo restaurar el respaldo: " + error.message,
+            true
+        );
+
+        throw error;
+    }
+}
+
+async function sincronizarAlIniciar() {
+    try {
+        mostrarEstadoSincronizacion("Sincronizando con la nube...");
+
+        const resultado = await sincronizarNube();
+
+        mostrarEstadoSincronizacion(
+            "Sincronización completada. " +
+            "Movimientos en el dispositivo: " +
+            resultado.totalLocal + "."
+        );
+
+        return true;
+
+    } catch (error) {
+        console.error("Error de sincronización:", error);
+
+        mostrarEstadoSincronizacion(
+            "Los movimientos están guardados localmente, " +
+            "pero no se pudieron sincronizar con la nube. " +
+            "Se intentará nuevamente cuando haya conexión.",
+            true
+        );
+
+        return false;
+    }
+}
+
+function programarSincronizacion() {
+    if (!aplicacionLista) return;
+
+    if (temporizadorSincronizacion) {
+        clearTimeout(temporizadorSincronizacion);
+    }
+
+    temporizadorSincronizacion = setTimeout(async () => {
+        try {
+            const resultado = await sincronizarNube();
+
+            mostrarEstadoSincronizacion(
+                "Movimiento guardado y sincronizado. " +
+                "Total local: " + resultado.totalLocal + "."
+            );
+
+        } catch (error) {
+            console.error("No se pudo sincronizar:", error);
+
+            mostrarEstadoSincronizacion(
+                "Movimiento guardado en este dispositivo. " +
+                "No se pudo sincronizar con la nube; se reintentará.",
+                true
+            );
+        }
+    }, 700);
+}
+
+window.addEventListener("sgg:sqlite-write", () => {
+    programarSincronizacion();
+});
+
+window.addEventListener("online", () => {
+    if (aplicacionLista) {
+        programarSincronizacion();
+    }
+});
+
+// ========================================
+// USUARIOS LOCALES Y PERFILES
+// ========================================
+
+function obtenerUsuarios() {
+    let usuarios = [];
+
+    try {
+        usuarios = JSON.parse(
+            localStorage.getItem("usuarios_sgg") || "null"
+        );
+
+        if (!Array.isArray(usuarios)) {
+            usuarios = JSON.parse(
+                localStorage.getItem("usuarios") || "[]"
+            );
+        }
+    } catch {
+        usuarios = [];
+    }
+
+    return Array.isArray(usuarios) ? usuarios : [];
+}
+
+function guardarPerfilLocal(perfil) {
+    const usuarios = obtenerUsuarios();
+
+    const indice = usuarios.findIndex(u =>
+        u.usuario?.toLowerCase() === perfil.usuario?.toLowerCase() ||
+        u.correo?.toLowerCase() === perfil.correo?.toLowerCase()
+    );
+
+    const perfilLimpio = {
+        nombre: perfil.nombre || "",
+        apellido: perfil.apellido || "",
+        fecha: perfil.fecha || "",
+        usuario: perfil.usuario || "",
+        correo: perfil.correo || ""
+    };
+
+    if (indice >= 0) {
+        usuarios[indice] = {
+            ...usuarios[indice],
+            ...perfilLimpio
+        };
+
+        delete usuarios[indice].password;
+    } else {
+        usuarios.push(perfilLimpio);
+    }
 
     localStorage.setItem("usuarios_sgg", JSON.stringify(usuarios));
     localStorage.setItem("usuarios", JSON.stringify(usuarios));
-
-    return usuarios;
 }
 
-function guardarUsuarios(lista) {
-    localStorage.setItem("usuarios_sgg", JSON.stringify(lista));
-    localStorage.setItem("usuarios", JSON.stringify(lista));
+function buscarUsuarioLocal(identificador) {
+    const valor = identificador.trim().toLowerCase();
+
+    return obtenerUsuarios().find(usuario =>
+        usuario.usuario?.toLowerCase() === valor ||
+        usuario.correo?.toLowerCase() === valor
+    ) || null;
 }
 
-// VALIDAR CONTRASEÑA
+function limpiarPasswordLocal(correo) {
+    const usuarios = obtenerUsuarios();
+
+    usuarios.forEach(usuario => {
+        if (usuario.correo?.toLowerCase() === correo.toLowerCase()) {
+            delete usuario.password;
+        }
+    });
+
+    localStorage.setItem("usuarios_sgg", JSON.stringify(usuarios));
+    localStorage.setItem("usuarios", JSON.stringify(usuarios));
+}
+
+function verUsuarios() {
+    const usuariosSeguros = obtenerUsuarios().map(usuario => ({
+        nombre: usuario.nombre,
+        apellido: usuario.apellido,
+        usuario: usuario.usuario,
+        correo: usuario.correo
+    }));
+
+    console.table(usuariosSeguros);
+}
+
+// ========================================
+// ESTABLECER SESIÓN DE SUPABASE
+// ========================================
+
+async function establecerSesion(usuarioAuth) {
+    if (!usuarioAuth?.id) {
+        throw new Error("Supabase no devolvió un usuario válido.");
+    }
+
+    const { data: perfil, error } = await supabase
+        .from("perfiles_sgg")
+        .select("id, nombre, apellido, fecha_nacimiento, usuario, correo")
+        .eq("id", usuarioAuth.id)
+        .maybeSingle();
+
+    if (error) {
+        throw error;
+    }
+
+    const metadatos = usuarioAuth.user_metadata || {};
+
+    const usuarioLocal = obtenerUsuarios().find(
+        u => u.correo?.toLowerCase() === usuarioAuth.email?.toLowerCase()
+    );
+
+    const nombreUsuario =
+        perfil?.usuario ||
+        metadatos.usuario ||
+        usuarioLocal?.usuario ||
+        usuarioAuth.email;
+
+    if (!nombreUsuario) {
+        throw new Error("No se pudo identificar el usuario del SGG.");
+    }
+
+    localStorage.setItem("usuarioActivo", nombreUsuario);
+    localStorage.setItem("usuarioActivoId", usuarioAuth.id);
+
+    guardarPerfilLocal({
+        nombre: perfil?.nombre || metadatos.nombre || usuarioLocal?.nombre,
+        apellido: perfil?.apellido || metadatos.apellido || usuarioLocal?.apellido,
+        fecha: perfil?.fecha_nacimiento || metadatos.fecha || usuarioLocal?.fecha,
+        usuario: nombreUsuario,
+        correo: usuarioAuth.email
+    });
+
+    limpiarPasswordLocal(usuarioAuth.email);
+
+    await mostrarPanel();
+}
+
+// ========================================
+// CONTRASEÑAS
+// ========================================
 
 function validarRequisitos(password, prefijo) {
     const requisitos = [
@@ -55,7 +423,10 @@ function validarRequisitos(password, prefijo) {
 
         if (elemento) {
             const texto = elemento.textContent.substring(2);
-            elemento.innerHTML = (req.cumple ? "✔ " : "✖ ") + texto;
+
+            elemento.textContent =
+                (req.cumple ? "✔ " : "✖ ") + texto;
+
             elemento.style.color = req.cumple ? "green" : "red";
         }
     });
@@ -63,179 +434,29 @@ function validarRequisitos(password, prefijo) {
     return requisitos.every(req => req.cumple);
 }
 
-// INDICADORES DE CONTRASEÑA
-
-const campoRegistro = document.getElementById("regPass");
-
-if (campoRegistro) {
-    campoRegistro.addEventListener("input", function () {
-        validarRequisitos(this.value, "req");
-    });
-}
-
-const campoRecuperacion = document.getElementById("recPass");
-
-if (campoRecuperacion) {
-    campoRecuperacion.addEventListener("input", function () {
-        validarRequisitos(this.value, "rec");
-    });
-}
-
-// REGISTRO
-
-function registrar() {
-    const nombre = document.getElementById("regNombre").value.trim();
-    const apellido = document.getElementById("regApellido").value.trim();
-    const fecha = document.getElementById("regFecha").value;
-    const usuario = document.getElementById("regUsuario").value.trim();
-    const correo = document.getElementById("regCorreo").value.trim();
-    const password = document.getElementById("regPass").value;
-    const repetir = document.getElementById("regRepetirPass").value;
-
-    const letras = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü\s]+$/;
-
-    if (!nombre || !apellido || !fecha || !usuario || !correo || !password || !repetir) {
-        msg.innerHTML = "Completá todos los campos";
-        return;
-    }
-
-    if (!letras.test(nombre) || !letras.test(apellido)) {
-        msg.innerHTML = "El nombre y apellido solo pueden tener letras";
-        return;
-    }
-
-    const nacimiento = new Date(fecha + "T00:00:00");
-    const hoy = new Date();
-
-    let edad = hoy.getFullYear() - nacimiento.getFullYear();
-    const diferencia = hoy.getMonth() - nacimiento.getMonth();
-
-    if (diferencia < 0 || (diferencia === 0 && hoy.getDate() < nacimiento.getDate())) {
-        edad--;
-    }
-
-    if (edad < 14 || nacimiento > hoy || isNaN(nacimiento.getTime())) {
-        msg.innerHTML = "Debés tener al menos 14 años";
-        return;
-    }
-
-    const formatoCorreo = /^[^\s@]+@[^\s@]+(?:\.[A-Za-z]{2,})+$/;
-
-    if (!formatoCorreo.test(correo)) {
-        msg.innerHTML = "El correo no es válido";
-        return;
-    }
-
-    let usuarios = obtenerUsuarios();
-
-    if (usuarios.find(u => u.usuario.toLowerCase() === usuario.toLowerCase())) {
-        msg.innerHTML = "Ese usuario ya existe";
-        return;
-    }
-
-    if (usuarios.find(u => u.correo.toLowerCase() === correo.toLowerCase())) {
-        msg.innerHTML = "Ese correo ya está registrado";
-        return;
-    }
-
-    if (!validarRequisitos(password, "req")) {
-        msg.innerHTML = "La contraseña no cumple los requisitos";
-        return;
-    }
-
-    if (password !== repetir) {
-        msg.innerHTML = "Las contraseñas no coinciden";
-        return;
-    }
-
-    usuarios.push({ nombre, apellido, fecha, usuario, correo, password });
-    guardarUsuarios(usuarios);
-
-    msg.innerHTML = "Cuenta creada correctamente";
-}
-
-// RECUPERACIÓN DE CONTRASEÑA
-
-function mostrarRecuperacion() {
-    document.getElementById("acceso").classList.add("hidden");
-    document.getElementById("recuperacion").classList.remove("hidden");
-    msg.innerHTML = "";
-}
-
-function volverLogin() {
-    document.getElementById("recuperacion").classList.add("hidden");
-    document.getElementById("acceso").classList.remove("hidden");
-    msg.innerHTML = "";
-}
-
-function recuperarPassword() {
-    const correo = document.getElementById("recCorreo").value.trim();
-    const password = document.getElementById("recPass").value;
-    const repetir = document.getElementById("recRepetirPass").value;
-
-    if (!correo || !password || !repetir) {
-        msg.innerHTML = "Completá todos los campos";
-        return;
-    }
-
-    const formatoCorreo = /^[^\s@]+@[^\s@]+(?:\.[A-Za-z]{2,})+$/;
-
-    if (!formatoCorreo.test(correo)) {
-        msg.innerHTML = "El correo no es válido";
-        return;
-    }
-
-    let usuarios = obtenerUsuarios();
-
-    const indice = usuarios.findIndex(
-        u => u.correo.toLowerCase() === correo.toLowerCase()
-    );
-
-    if (indice === -1) {
-        msg.innerHTML = "No existe una cuenta con ese correo";
-        return;
-    }
-
-    if (!validarRequisitos(password, "rec")) {
-        msg.innerHTML = "La nueva contraseña no cumple los requisitos";
-        return;
-    }
-
-    if (password === usuarios[indice].password) {
-        msg.innerHTML = "La nueva contraseña debe ser diferente a la anterior";
-        return;
-    }
-
-    if (password !== repetir) {
-        msg.innerHTML = "Las contraseñas no coinciden";
-        return;
-    }
-
-    usuarios[indice].password = password;
-    guardarUsuarios(usuarios);
-
-    msg.innerHTML = "Contraseña cambiada correctamente";
-
-    document.getElementById("recCorreo").value = "";
-    document.getElementById("recPass").value = "";
-    document.getElementById("recRepetirPass").value = "";
-
-    validarRequisitos("", "rec");
-}
-
-// BLOQUEO DE INICIO DE SESIÓN
+// ========================================
+// BLOQUEO DE LOGIN
+// ========================================
 
 function iniciarBloqueoLogin() {
-    const tiempoFinal = Number(localStorage.getItem("bloqueoLoginHasta"));
+    if (!botonLogin) return;
 
-    if (intervaloBloqueo) clearInterval(intervaloBloqueo);
+    const tiempoFinal = Number(
+        localStorage.getItem("bloqueoLoginHasta")
+    );
+
+    if (intervaloBloqueo) {
+        clearInterval(intervaloBloqueo);
+    }
 
     botonLogin.disabled = true;
     botonLogin.style.opacity = "0.5";
     botonLogin.style.cursor = "not-allowed";
 
     function actualizarCuentaRegresiva() {
-        const segundosRestantes = Math.ceil((tiempoFinal - Date.now()) / 1000);
+        const segundosRestantes = Math.ceil(
+            (tiempoFinal - Date.now()) / 1000
+        );
 
         if (segundosRestantes <= 0) {
             clearInterval(intervaloBloqueo);
@@ -249,194 +470,511 @@ function iniciarBloqueoLogin() {
             botonLogin.style.opacity = "1";
             botonLogin.style.cursor = "pointer";
 
-            msg.innerHTML = "Ya podés volver a iniciar sesión.";
+            if (msg) {
+                msg.textContent = "Ya podés volver a iniciar sesión.";
+            }
+
             return;
         }
 
-        botonLogin.textContent = "Bloqueado (" + segundosRestantes + "s)";
-        msg.innerHTML = "Demasiados intentos. Esperá " + segundosRestantes + " segundos.";
+        botonLogin.textContent =
+            "Bloqueado (" + segundosRestantes + "s)";
+
+        if (msg) {
+            msg.textContent =
+                "Demasiados intentos. Esperá " +
+                segundosRestantes + " segundos.";
+        }
     }
 
     actualizarCuentaRegresiva();
     intervaloBloqueo = setInterval(actualizarCuentaRegresiva, 1000);
 }
 
-// INICIO DE SESIÓN
+function registrarIntentoFallido() {
+    let intentos = Number(
+        localStorage.getItem("intentosLogin")
+    ) || 0;
 
-function login() {
-    const tiempoFinal = Number(localStorage.getItem("bloqueoLoginHasta"));
+    intentos++;
+
+    if (intentos >= 3) {
+        localStorage.setItem(
+            "bloqueoLoginHasta",
+            Date.now() + 30000
+        );
+
+        localStorage.removeItem("intentosLogin");
+        iniciarBloqueoLogin();
+
+    } else {
+        localStorage.setItem("intentosLogin", intentos);
+
+        if (msg) {
+            msg.textContent =
+                "Correo, usuario o contraseña incorrectos. Intentos: " +
+                intentos + " de 3.";
+        }
+    }
+}
+
+// ========================================
+// LOGIN CON SUPABASE
+// ========================================
+
+async function login() {
+    const tiempoFinal = Number(
+        localStorage.getItem("bloqueoLoginHasta")
+    );
 
     if (tiempoFinal && Date.now() < tiempoFinal) {
         iniciarBloqueoLogin();
         return;
     }
 
-    const usuario = document.getElementById("loginUser").value.trim();
-    const password = document.getElementById("loginPass").value;
+    const identificador = document
+        .getElementById("loginUser")
+        .value.trim();
 
-    if (!usuario || !password) {
-        msg.innerHTML = "Completá el usuario y la contraseña.";
+    const password = document
+        .getElementById("loginPass")
+        .value;
+
+    if (!identificador || !password) {
+        msg.textContent = "Completá el usuario y la contraseña.";
         return;
     }
 
-    const usuarios = obtenerUsuarios();
+    const usuarioLocal = buscarUsuarioLocal(identificador);
 
-    const encontrado = usuarios.find(
-        u => u.usuario === usuario && u.password === password
-    );
+    const correo = identificador.includes("@")
+        ? identificador.toLowerCase()
+        : usuarioLocal?.correo?.toLowerCase();
 
-    if (!encontrado) {
-        let intentos = Number(localStorage.getItem("intentosLogin")) || 0;
-        intentos++;
+    if (!correo) {
+        msg.textContent =
+            "No encontramos ese usuario. Probá ingresando tu correo electrónico.";
+        return;
+    }
 
-        if (intentos >= 3) {
-            localStorage.setItem("bloqueoLoginHasta", Date.now() + 30000);
+    botonLogin.disabled = true;
+    msg.textContent = "Verificando tus datos...";
+
+    try {
+        const { data, error } = await supabase.auth.signInWithPassword({
+            email: correo,
+            password
+        });
+
+        if (!error && data.user) {
             localStorage.removeItem("intentosLogin");
-            iniciarBloqueoLogin();
-        } else {
-            localStorage.setItem("intentosLogin", intentos);
-            msg.innerHTML = "Usuario o contraseña incorrectos. Intentos: " + intentos + " de 3.";
+            localStorage.removeItem("bloqueoLoginHasta");
+
+            await establecerSesion(data.user);
+            return;
         }
 
-        return;
+        const esCuentaAntigua =
+            usuarioLocal &&
+            usuarioLocal.password &&
+            usuarioLocal.password === password;
+
+        if (esCuentaAntigua) {
+            msg.textContent =
+                "Vinculando tu cuenta anterior con Supabase...";
+
+            const { data: registro, error: errorRegistro } =
+                await supabase.auth.signUp({
+                    email: correo,
+                    password,
+                    options: {
+                        emailRedirectTo: new URL(
+                            "index.html",
+                            window.location.href
+                        ).toString(),
+
+                        data: {
+                            nombre: usuarioLocal.nombre || "",
+                            apellido: usuarioLocal.apellido || "",
+                            fecha: usuarioLocal.fecha || "",
+                            usuario: usuarioLocal.usuario
+                        }
+                    }
+                });
+
+            if (errorRegistro) {
+                console.error(errorRegistro);
+
+                throw new Error(
+                    "No se pudo vincular la cuenta anterior. " +
+                    "Revisá tus datos o utilizá la recuperación de contraseña."
+                );
+            }
+
+            guardarPerfilLocal({
+                nombre: usuarioLocal.nombre,
+                apellido: usuarioLocal.apellido,
+                fecha: usuarioLocal.fecha,
+                usuario: usuarioLocal.usuario,
+                correo
+            });
+
+            limpiarPasswordLocal(correo);
+
+            if (registro.session && registro.user) {
+                localStorage.removeItem("intentosLogin");
+                localStorage.removeItem("bloqueoLoginHasta");
+
+                await establecerSesion(registro.user);
+            } else {
+                msg.textContent =
+                    "Tu cuenta anterior fue vinculada. Revisá tu correo electrónico y confirmá la cuenta antes de iniciar sesión.";
+            }
+
+            return;
+        }
+
+        registrarIntentoFallido();
+
+    } catch (error) {
+        console.error("Error de inicio de sesión:", error);
+
+        if (msg && !msg.textContent.startsWith("Bloqueado")) {
+            msg.textContent = error.message;
+        }
+
+    } finally {
+        if (
+            botonLogin &&
+            !localStorage.getItem("bloqueoLoginHasta")
+        ) {
+            botonLogin.disabled = false;
+        }
+    }
+}
+
+// ========================================
+// FECHAS
+// ========================================
+
+function fechaHoy() {
+    const fecha = new Date();
+
+    const local = new Date(
+        fecha.getTime() - fecha.getTimezoneOffset() * 60000
+    );
+
+    return local.toISOString().slice(0, 10);
+}
+
+function fechaValida(fecha) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+        return false;
     }
 
-    localStorage.removeItem("intentosLogin");
-    localStorage.removeItem("bloqueoLoginHasta");
-    localStorage.setItem("usuarioActivo", usuario);
+    const valor = new Date(fecha + "T00:00:00");
 
-    mostrarPanel();
+    return (
+        !isNaN(valor.getTime()) &&
+        valor.toISOString().slice(0, 10) === fecha
+    );
 }
 
-function mostrarPanel() {
-    auth.classList.add("hidden");
-    panel.classList.remove("hidden");
+// ========================================
+// COMPROBANTES EN CLOUDINARY
+// ========================================
 
-    const usuario = localStorage.getItem("usuarioActivo");
+async function subirComprobante(archivo) {
+    if (!archivo) return "";
 
-    saludo.innerHTML = "Bienvenido, " + usuario;
-    feliz.style.display = "flex";
+    const tiposPermitidos = [
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+    ];
 
-    setTimeout(() => {
-        feliz.style.display = "none";
-    }, 2500);
+    if (!tiposPermitidos.includes(archivo.type)) {
+        throw new Error("El comprobante debe ser JPG, PNG o WEBP.");
+    }
 
-    cargarGastos();
+    if (archivo.size > 5 * 1024 * 1024) {
+        throw new Error("La imagen no puede superar los 5 MB.");
+    }
+
+    const datos = new FormData();
+    datos.append("file", archivo);
+    datos.append("upload_preset", UPLOAD_PRESET);
+
+    const respuesta = await fetch(
+        `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`,
+        {
+            method: "POST",
+            body: datos
+        }
+    );
+
+    const resultado = await respuesta.json();
+
+    if (!respuesta.ok || !resultado.secure_url) {
+        throw new Error(
+            "No se pudo subir el comprobante a Cloudinary."
+        );
+    }
+
+    return resultado.secure_url;
 }
 
-// GASTOS: CREAR, CONSULTAR, MODIFICAR Y ELIMINAR
+// ========================================
+// AGREGAR MOVIMIENTO
+// ========================================
 
-function obtenerGastos() {
-    const usuario = localStorage.getItem("usuarioActivo");
-
-    return JSON.parse(localStorage.getItem("gastos_" + usuario) || "[]");
-}
-
-function guardarGastos(gastos) {
-    const usuario = localStorage.getItem("usuarioActivo");
-
-    localStorage.setItem("gastos_" + usuario, JSON.stringify(gastos));
-}
-
-function agregarGasto() {
+async function agregarGasto() {
+    const tipo = document.getElementById("tipo").value;
     const concepto = document.getElementById("concepto").value.trim();
-    const monto = Number(document.getElementById("monto").value);
+    const montoTexto = document.getElementById("monto").value;
+    const monto = Number(montoTexto);
     const categoria = document.getElementById("categoria").value;
+    const fecha = document.getElementById("fecha").value;
+    const archivo = document.getElementById("comprobante").files[0];
 
-    if (!concepto || !document.getElementById("monto").value.trim()) {
-        alert("Completá todos los campos");
+    const mensaje = document.getElementById("mensajeMovimiento");
+
+    const boton = document.querySelector(
+        'button[onclick="agregarGasto()"]'
+    );
+
+    if (!concepto || !montoTexto || !fecha) {
+        mensaje.textContent =
+            "Completá el concepto, monto y fecha.";
         return;
     }
 
     if (!Number.isFinite(monto) || monto <= 0) {
-        alert("Ingresá un monto válido mayor que cero");
+        mensaje.textContent =
+            "Ingresá un monto válido mayor que cero.";
         return;
     }
 
-    let gastos = obtenerGastos();
+    if (!["ingreso", "egreso"].includes(tipo)) {
+        mensaje.textContent = "Seleccioná un tipo válido.";
+        return;
+    }
 
-    gastos.push({ concepto, monto, categoria });
+    if (!fechaValida(fecha) || fecha > fechaHoy()) {
+        mensaje.textContent =
+            "Ingresá una fecha válida que no sea futura.";
+        return;
+    }
 
-    guardarGastos(gastos);
+    const usuario = localStorage.getItem("usuarioActivo");
 
-    document.getElementById("concepto").value = "";
-    document.getElementById("monto").value = "";
+    if (!usuario) {
+        mensaje.textContent =
+            "La sesión no está activa. Volvé a iniciar sesión.";
+        return;
+    }
 
-    cargarGastos();
+    boton.disabled = true;
+
+    mensaje.textContent = archivo
+        ? "Subiendo comprobante..."
+        : "Guardando movimiento...";
+
+    try {
+        await prepararMovimientosUsuario(usuario);
+
+        const comprobante = await subirComprobante(archivo);
+
+        await agregarMovimiento({
+            id: generarId(),
+            usuario,
+            tipo,
+            concepto,
+            monto,
+            categoria,
+            fecha,
+            comprobante
+        });
+
+        document.getElementById("concepto").value = "";
+        document.getElementById("monto").value = "";
+        document.getElementById("fecha").value = fechaHoy();
+        document.getElementById("comprobante").value = "";
+
+        mensaje.textContent =
+            "Movimiento guardado localmente. Sincronizando...";
+
+        await cargarGastos();
+
+    } catch (error) {
+        console.error(error);
+
+        mensaje.textContent =
+            "No se pudo guardar el movimiento: " + error.message;
+
+    } finally {
+        boton.disabled = false;
+    }
 }
 
-// MODIFICAR GASTO
+// ========================================
+// EDITAR MOVIMIENTO
+// ========================================
 
-function editarGasto(i) {
-    let gastos = obtenerGastos();
-    const gasto = gastos[i];
+async function editarGasto(id) {
+    try {
+        const gastos = await obtenerGastos();
 
-    if (!gasto) return;
+        const gasto = gastos.find(
+            g => g.id === id && !g.eliminado
+        );
 
-    const nuevoConcepto = prompt("Modificar concepto:", gasto.concepto);
+        if (!gasto) return;
 
-    if (nuevoConcepto === null) return;
+        const concepto = prompt(
+            "Modificar concepto:",
+            gasto.concepto
+        );
 
-    if (!nuevoConcepto.trim()) {
-        alert("El concepto no puede estar vacío");
-        return;
+        if (concepto === null) return;
+
+        if (!concepto.trim()) {
+            alert("El concepto no puede estar vacío.");
+            return;
+        }
+
+        const montoTexto = prompt(
+            "Modificar monto:",
+            gasto.monto
+        );
+
+        if (montoTexto === null) return;
+
+        const monto = Number(montoTexto);
+
+        if (!Number.isFinite(monto) || monto <= 0) {
+            alert("Ingresá un monto válido.");
+            return;
+        }
+
+        const fecha = prompt(
+            "Modificar fecha (AAAA-MM-DD):",
+            gasto.fecha
+        );
+
+        if (fecha === null) return;
+
+        if (!fechaValida(fecha) || fecha > fechaHoy()) {
+            alert("Ingresá una fecha válida que no sea futura.");
+            return;
+        }
+
+        const categorias = [
+            "Comida",
+            "Transporte",
+            "Hogar",
+            "Educación",
+            "Ocio",
+            "Salario",
+            "Otros"
+        ];
+
+        const categoria = prompt(
+            "Modificar categoría:\n" + categorias.join(", "),
+            gasto.categoria
+        );
+
+        if (categoria === null) return;
+
+        if (!categorias.includes(categoria)) {
+            alert("La categoría no es válida.");
+            return;
+        }
+
+        const tipo = prompt(
+            "Tipo de movimiento: ingreso o egreso",
+            gasto.tipo
+        );
+
+        if (tipo === null) return;
+
+        if (!["ingreso", "egreso"].includes(tipo.toLowerCase())) {
+            alert("El tipo debe ser ingreso o egreso.");
+            return;
+        }
+
+        const usuario = localStorage.getItem("usuarioActivo");
+
+        await modificarMovimiento({
+            id: gasto.id,
+            usuario,
+            concepto: concepto.trim(),
+            monto,
+            fecha,
+            categoria,
+            tipo: tipo.toLowerCase()
+        });
+
+        await cargarGastos();
+
+        alert("Movimiento modificado correctamente.");
+
+    } catch (error) {
+        console.error(error);
+
+        alert(
+            "No se pudo modificar el movimiento: " + error.message
+        );
     }
-
-    const nuevoMontoTexto = prompt("Modificar monto:", gasto.monto);
-
-    if (nuevoMontoTexto === null) return;
-
-    const nuevoMonto = Number(nuevoMontoTexto);
-
-    if (!Number.isFinite(nuevoMonto) || nuevoMonto <= 0) {
-        alert("Ingresá un monto válido mayor que cero");
-        return;
-    }
-
-    const categorias = ["Comida", "Transporte", "Hogar", "Educación", "Ocio", "Otros"];
-
-    const nuevaCategoria = prompt(
-        "Modificar categoría:\n" + categorias.join(", "),
-        gasto.categoria
-    );
-
-    if (nuevaCategoria === null) return;
-
-    if (!categorias.includes(nuevaCategoria)) {
-        alert("La categoría no es válida");
-        return;
-    }
-
-    gastos[i] = {
-        concepto: nuevoConcepto.trim(),
-        monto: nuevoMonto,
-        categoria: nuevaCategoria
-    };
-
-    guardarGastos(gastos);
-    cargarGastos();
-
-    alert("Gasto modificado correctamente");
 }
 
-// ELIMINAR GASTO
+// ========================================
+// BORRADO LÓGICO
+// ========================================
 
-function eliminarGasto(i) {
-    let gastos = obtenerGastos();
-
-    if (!gastos[i]) return;
-
-    if (!confirm("¿Estás seguro de que querés eliminar este gasto?")) {
+async function eliminarGasto(id) {
+    if (!confirm("¿Querés mover este movimiento a la papelera?")) {
         return;
     }
 
-    gastos.splice(i, 1);
+    try {
+        const usuario = localStorage.getItem("usuarioActivo");
 
-    guardarGastos(gastos);
-    cargarGastos();
+        await eliminarMovimientoDB(id, usuario);
+        await cargarGastos();
+
+    } catch (error) {
+        console.error(error);
+
+        alert(
+            "No se pudo eliminar el movimiento: " + error.message
+        );
+    }
 }
 
-// EVITAR QUE EL CONCEPTO INGRESE CÓDIGO HTML
+// ========================================
+// RESTAURAR MOVIMIENTO
+// ========================================
+
+async function restaurarGasto(id) {
+    try {
+        const usuario = localStorage.getItem("usuarioActivo");
+
+        await restaurarMovimiento(id, usuario);
+        await cargarGastos();
+
+    } catch (error) {
+        console.error(error);
+
+        alert(
+            "No se pudo restaurar el movimiento: " + error.message
+        );
+    }
+}
+
+// ========================================
+// ESCAPAR HTML
+// ========================================
 
 function escaparHTML(texto) {
     return String(texto).replace(/[&<>"']/g, caracter => ({
@@ -448,55 +986,362 @@ function escaparHTML(texto) {
     })[caracter]);
 }
 
-// MOSTRAR GASTOS Y ACTUALIZAR TOTALES
+// ========================================
+// CARGAR MOVIMIENTOS
+// ========================================
 
-function cargarGastos() {
+async function cargarGastos() {
     const tabla = document.getElementById("tablaGastos");
+    const tablaEliminados = document.getElementById("tablaEliminados");
 
-    tabla.innerHTML = "";
+    if (!tabla || !tablaEliminados) return;
 
-    let gastos = obtenerGastos();
-    let total = 0;
+    try {
+        tabla.innerHTML = "";
+        tablaEliminados.innerHTML = "";
 
-    gastos.forEach((gasto, index) => {
-        total += Number(gasto.monto);
+        const gastos = await obtenerGastos();
 
-        tabla.innerHTML += `
-            <tr>
+        const activos = gastos.filter(g => !g.eliminado);
+        const eliminados = gastos.filter(g => g.eliminado);
+
+        const filtro =
+            document.getElementById("filtroTipo")?.value || "todos";
+
+        activos
+            .filter(g => filtro === "todos" || g.tipo === filtro)
+            .forEach(gasto => {
+                const fila = document.createElement("tr");
+
+                const comprobanteValido =
+                    typeof gasto.comprobante === "string" &&
+                    gasto.comprobante.startsWith(
+                        "https://res.cloudinary.com/"
+                    );
+
+                const enlace = comprobanteValido
+                    ? `<a href="${escaparHTML(gasto.comprobante)}" target="_blank" rel="noopener noreferrer">Ver imagen</a>`
+                    : "Sin comprobante";
+
+                fila.innerHTML = `
+                    <td>${escaparHTML(gasto.tipo)}</td>
+                    <td>${escaparHTML(gasto.concepto)}</td>
+                    <td>$${Number(gasto.monto).toFixed(2)}</td>
+                    <td>${escaparHTML(gasto.categoria)}</td>
+                    <td>${escaparHTML(gasto.fecha)}</td>
+                    <td>${enlace}</td>
+                    <td>
+                        <button class="btn-accion"
+                            onclick="editarGasto('${gasto.id}')">
+                            Editar
+                        </button>
+                        <button class="btn-eliminar"
+                            onclick="eliminarGasto('${gasto.id}')">
+                            Eliminar
+                        </button>
+                    </td>
+                `;
+
+                tabla.appendChild(fila);
+            });
+
+        eliminados.forEach(gasto => {
+            const fila = document.createElement("tr");
+
+            fila.innerHTML = `
                 <td>${escaparHTML(gasto.concepto)}</td>
                 <td>$${Number(gasto.monto).toFixed(2)}</td>
-                <td>${escaparHTML(gasto.categoria)}</td>
+                <td>${escaparHTML(gasto.fecha)}</td>
                 <td>
-                    <button onclick="editarGasto(${index})"
-                    style="background:#d4af37;color:black;padding:8px;border-radius:8px;">
-                        Editar
-                    </button>
-
-                    <button onclick="eliminarGasto(${index})"
-                    style="background:red;color:white;padding:8px;border-radius:8px;">
-                        Eliminar
+                    <button class="btn-accion"
+                        onclick="restaurarGasto('${gasto.id}')">
+                        Restaurar
                     </button>
                 </td>
-            </tr>
-        `;
-    });
+            `;
 
-    document.getElementById("total").innerText = total.toFixed(2);
-    document.getElementById("cantidad").innerText = gastos.length;
+            tablaEliminados.appendChild(fila);
+        });
+
+        // Los informes se consultan directamente desde SQLite.
+        const usuario = localStorage.getItem("usuarioActivo");
+        const informes = await obtenerInformes(usuario);
+
+        actualizarResumen(informes);
+        actualizarGraficos(informes);
+
+    } catch (error) {
+        console.error(error);
+
+        const mensaje =
+            document.getElementById("mensajeMovimiento");
+
+        if (mensaje) {
+            mensaje.textContent =
+                "Error al cargar los movimientos: " + error.message;
+        }
+    }
 }
 
+// ========================================
+// RESUMEN CON CONSULTAS SQL
+// ========================================
+
+function actualizarResumen(informes) {
+    const ingresos = Number(informes.totalIngresos) || 0;
+    const egresos = Number(informes.totalEgresos) || 0;
+    const balance = Number(informes.balance) || 0;
+    const cantidad = Number(informes.cantidadMovimientos) || 0;
+
+    document.getElementById("totalIngresos").textContent =
+        ingresos.toFixed(2);
+
+    document.getElementById("totalEgresos").textContent =
+        egresos.toFixed(2);
+
+    document.getElementById("balance").textContent =
+        balance.toFixed(2);
+
+    document.getElementById("cantidad").textContent =
+        cantidad;
+}
+
+// ========================================
+// GRÁFICOS CON DATOS DE SQLITE
+// ========================================
+
+function actualizarGraficos(informes) {
+    if (typeof Chart === "undefined") return;
+
+    // GRÁFICO DE EGRESOS POR CATEGORÍA
+
+    const categoriasInforme = Array.isArray(
+        informes.egresosPorCategoria
+    )
+        ? informes.egresosPorCategoria
+        : [];
+
+    const etiquetas = categoriasInforme.map(
+        item => item.categoria
+    );
+
+    const valores = categoriasInforme.map(
+        item => Number(item.total) || 0
+    );
+
+    const contextoCategorias =
+        document.getElementById("graficoCategorias");
+
+    if (contextoCategorias) {
+        if (graficoCategorias) {
+            graficoCategorias.destroy();
+        }
+
+        graficoCategorias = new Chart(contextoCategorias, {
+            type: "doughnut",
+            data: {
+                labels: etiquetas,
+                datasets: [{
+                    data: valores
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: {
+                        position: "bottom"
+                    }
+                }
+            }
+        });
+    }
+
+    // GRÁFICO DE INGRESOS Y EGRESOS
+
+    const totalIngresos = Number(informes.totalIngresos) || 0;
+    const totalEgresos = Number(informes.totalEgresos) || 0;
+
+    const contextoComparacion =
+        document.getElementById("graficoComparacion");
+
+    if (contextoComparacion) {
+        if (graficoComparacion) {
+            graficoComparacion.destroy();
+        }
+
+        graficoComparacion = new Chart(contextoComparacion, {
+            type: "bar",
+            data: {
+                labels: ["Ingresos", "Egresos"],
+                datasets: [{
+                    label: "Monto total",
+                    data: [totalIngresos, totalEgresos]
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                }
+            }
+        });
+    }
+
+    // GRÁFICO DE EVOLUCIÓN MENSUAL
+
+    const movimientosPorMes = Array.isArray(
+        informes.movimientosPorMes
+    )
+        ? informes.movimientosPorMes
+        : [];
+
+    const etiquetasMensuales = movimientosPorMes.map(
+        item => item.periodo
+    );
+
+    const ingresosMensuales = movimientosPorMes.map(
+        item => Number(item.ingresos) || 0
+    );
+
+    const egresosMensuales = movimientosPorMes.map(
+        item => Number(item.egresos) || 0
+    );
+
+    const contextoMensual =
+        document.getElementById("graficoMensual");
+
+    if (contextoMensual) {
+        if (graficoMensual) {
+            graficoMensual.destroy();
+        }
+
+        graficoMensual = new Chart(contextoMensual, {
+            type: "line",
+            data: {
+                labels: etiquetasMensuales,
+                datasets: [
+                    {
+                        label: "Ingresos mensuales",
+                        data: ingresosMensuales,
+                        tension: 0.3
+                    },
+                    {
+                        label: "Egresos mensuales",
+                        data: egresosMensuales,
+                        tension: 0.3
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                plugins: {
+                    legend: {
+                        position: "bottom"
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(contexto) {
+                                return contexto.dataset.label +
+                                    ": $" +
+                                    Number(contexto.raw).toFixed(2);
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: {
+                            callback: function(valor) {
+                                return "$" + valor;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+}
+
+// ========================================
+// MOSTRAR PANEL
+// ========================================
+
+async function mostrarPanel() {
+    if (!auth || !panel) return;
+
+    const usuario = localStorage.getItem("usuarioActivo");
+
+    if (!usuario) return;
+
+    await prepararMovimientosUsuario(usuario);
+
+    auth.classList.add("hidden");
+    panel.classList.remove("hidden");
+
+    saludo.textContent = "Bienvenido, " + usuario;
+
+    if (feliz) {
+        feliz.style.display = "flex";
+
+        setTimeout(() => {
+            feliz.style.display = "none";
+        }, 2500);
+    }
+
+    const fecha = document.getElementById("fecha");
+
+    if (fecha && !fecha.value) {
+        fecha.value = fechaHoy();
+    }
+
+    await cargarGastos();
+
+    await sincronizarAlIniciar();
+
+    aplicacionLista = true;
+}
+
+// ========================================
 // CERRAR SESIÓN
+// ========================================
 
-function cerrarSesion() {
-    localStorage.removeItem("usuarioActivo");
-    location.reload();
+async function cerrarSesion() {
+    try {
+        const { error } = await supabase.auth.signOut();
+
+        if (error) {
+            throw error;
+        }
+
+        aplicacionLista = false;
+
+        localStorage.removeItem("usuarioActivo");
+        localStorage.removeItem("usuarioActivoId");
+
+        location.reload();
+
+    } catch (error) {
+        console.error(error);
+
+        alert(
+            "No se pudo cerrar la sesión: " + error.message
+        );
+    }
 }
 
-// CAMBIO DE TEMA
+// ========================================
+// TEMA
+// ========================================
 
 function aplicarTema() {
     const temaGuardado = localStorage.getItem("tema");
     const botonTema = document.getElementById("themeBtn");
+
+    if (!botonTema) return;
 
     if (temaGuardado === "oscuro") {
         document.body.classList.add("dark");
@@ -510,23 +1355,78 @@ function aplicarTema() {
 
 aplicarTema();
 
-document.getElementById("themeBtn").addEventListener("click", () => {
-    const oscuro = document.body.classList.toggle("dark");
+const botonTema = document.getElementById("themeBtn");
 
-    localStorage.setItem("tema", oscuro ? "oscuro" : "claro");
+if (botonTema) {
+    botonTema.addEventListener("click", () => {
+        const oscuro = document.body.classList.toggle("dark");
 
-    document.getElementById("themeBtn").textContent =
-        oscuro ? "☀️" : "🌙";
+        localStorage.setItem(
+            "tema",
+            oscuro ? "oscuro" : "claro"
+        );
+
+        botonTema.textContent = oscuro ? "☀️" : "🌙";
+    });
+}
+
+// ========================================
+// FUNCIONES GLOBALES PARA EL HTML Y PRUEBAS
+// ========================================
+
+Object.assign(window, {
+    verUsuarios,
+    login,
+    agregarGasto,
+    editarGasto,
+    eliminarGasto,
+    restaurarGasto,
+    cargarGastos,
+    cerrarSesion,
+    mostrarPanel,
+    exportarBaseUsuario,
+    obtenerInformes,
+    sincronizarNube,
+    restaurarRespaldoNube
 });
 
-// MANTENER SESIÓN
+// ========================================
+// INICIAR APLICACIÓN
+// ========================================
 
-if (localStorage.getItem("usuarioActivo")) {
-    mostrarPanel();
+async function iniciarAplicacion() {
+    try {
+        await asegurarSQLite();
+
+        const { data, error } = await supabase.auth.getSession();
+
+        if (error) {
+            throw error;
+        }
+
+        if (data.session?.user) {
+            await establecerSesion(data.session.user);
+
+        } else {
+            localStorage.removeItem("usuarioActivo");
+            localStorage.removeItem("usuarioActivoId");
+
+            if (
+                localStorage.getItem("bloqueoLoginHasta") &&
+                botonLogin
+            ) {
+                iniciarBloqueoLogin();
+            }
+        }
+
+    } catch (error) {
+        console.error("Error al iniciar SGG:", error);
+
+        if (msg) {
+            msg.textContent =
+                "No se pudo iniciar el sistema: " + error.message;
+        }
+    }
 }
 
-// COMPROBAR BLOQUEO ACTIVO
-
-if (localStorage.getItem("bloqueoLoginHasta")) {
-    iniciarBloqueoLogin();
-}
+iniciarAplicacion();

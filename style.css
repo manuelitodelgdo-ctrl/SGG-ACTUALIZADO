@@ -8,28 +8,25 @@
 
 body {
     min-height: 100vh;
-    background: url("../ciudad_dia.jpg");
-    background-size: cover;
-    background-position: center;
+    background: url("../ciudad_dia.jpg") center / cover fixed;
     display: flex;
     justify-content: center;
-    align-items: center;
+    align-items: flex-start;
+    padding: 40px 0;
     transition: .5s;
 }
 
 body.dark {
-    background: url("../ciudad_noche.jpg");
-    background-size: cover;
-    background-position: center;
+    background: url("../ciudad_noche.jpg") center / cover fixed;
 }
 
 .container {
     width: 95%;
-    max-width: 1000px;
+    max-width: 1200px;
 }
 
 .card {
-    background: rgba(15, 15, 15, .92);
+    background: rgba(15, 15, 15, .94);
     backdrop-filter: blur(10px);
     border: 1px solid #d4af37;
     border-radius: 20px;
@@ -52,15 +49,33 @@ body.dark {
     color: #ccc;
 }
 
-input, select {
+input,
+select {
     width: 100%;
     padding: 12px;
     margin-top: 10px;
-    border: none;
+    margin-bottom: 12px;
+    border: 1px solid #444;
     border-radius: 10px;
     background: #222;
     color: white;
     outline: none;
+}
+
+input:focus,
+select:focus {
+    border-color: #d4af37;
+}
+
+input[type="file"] {
+    padding: 10px;
+}
+
+label {
+    display: block;
+    margin-top: 12px;
+    color: #d4af37;
+    font-weight: 600;
 }
 
 button {
@@ -74,13 +89,18 @@ button {
     transition: .3s;
 }
 
+button:hover {
+    transform: translateY(-2px);
+}
+
+button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
 .btn-gold {
     background: #d4af37;
     color: black;
-}
-
-.btn-gold:hover {
-    transform: scale(1.02);
 }
 
 .btn-dark {
@@ -88,17 +108,24 @@ button {
     color: white;
 }
 
-.row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 15px;
+.btn-accion {
+    background: #d4af37;
+    color: black;
+    padding: 8px;
+}
+
+.btn-eliminar {
+    background: #b32626;
+    color: white;
+    padding: 8px;
 }
 
 .hidden {
-    display: none;
+    display: none !important;
 }
 
-#msg {
+#msg,
+#mensajeMovimiento {
     text-align: center;
     margin-top: 15px;
     font-weight: bold;
@@ -106,7 +133,7 @@ button {
 
 .dashboard {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: repeat(4, 1fr);
     gap: 15px;
     margin-top: 20px;
 }
@@ -121,18 +148,83 @@ button {
 
 .box h3 {
     color: #d4af37;
+    margin-bottom: 8px;
+}
+
+.box h2 {
+    overflow-wrap: anywhere;
+}
+
+.seccion {
+    margin-top: 30px;
+    padding: 20px;
+    background: rgba(25, 25, 25, .9);
+    border: 1px solid #444;
+    border-radius: 15px;
+}
+
+.seccion h2 {
+    color: #d4af37;
+    margin-bottom: 15px;
+}
+
+.ayuda {
+    color: #bbb;
+    font-size: 13px;
+    margin: 5px 0 12px;
+}
+
+.graficos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: stretch;
+}
+
+.grafico-box {
+    min-width: 0;
+    padding: 20px;
+    background: #1c1c1c;
+    border: 1px solid #444;
+    border-radius: 15px;
+    transition: border-color .3s, transform .3s;
+}
+
+.grafico-box:hover {
+    border-color: #d4af37;
+    transform: translateY(-3px);
+}
+
+.grafico-box h3 {
+    color: #d4af37;
+    text-align: center;
+    margin-bottom: 15px;
+    font-size: 17px;
+}
+
+.grafico-box canvas {
+    display: block;
+    width: 100% !important;
+    max-height: 320px;
+}
+
+.tabla-contenedor {
+    width: 100%;
+    overflow-x: auto;
 }
 
 table {
     width: 100%;
-    margin-top: 20px;
+    min-width: 750px;
+    margin-top: 15px;
     border-collapse: collapse;
 }
 
 th {
     background: #d4af37;
     color: black;
-    padding: 10px;
+    padding: 12px;
+    white-space: nowrap;
 }
 
 td {
@@ -142,10 +234,23 @@ td {
     border-bottom: 1px solid #333;
 }
 
+td a {
+    color: #d4af37;
+}
+
+td button {
+    min-width: 85px;
+}
+
+.filtros {
+    max-width: 300px;
+}
+
 .theme {
     position: fixed;
     top: 20px;
     right: 20px;
+    z-index: 1000;
     width: 55px;
     height: 55px;
     border-radius: 50%;
@@ -158,9 +263,7 @@ td {
     display: none;
     position: fixed;
     inset: 0;
-    background: url("../feliz.jpg");
-    background-size: cover;
-    background-position: center;
+    background: url("../feliz.jpg") center / cover;
     justify-content: center;
     align-items: center;
     z-index: 999;
@@ -171,28 +274,24 @@ td {
     padding: 20px;
     border-radius: 15px;
     color: white;
+    text-align: center;
 }
 
-@media (max-width: 700px) {
-    .row {
-        grid-template-columns: 1fr;
-    }
+.password-container {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
 
-    .dashboard {
-        grid-template-columns: 1fr;
-    }
+.password-container input {
+    flex: 1;
+    min-width: 0;
+}
 
-    .card {
-        padding: 20px;
-    }
-
-    .logo h1 {
-        font-size: 28px;
-    }
-
-    body {
-        padding: 20px 0;
-    }
+.password-container button {
+    width: auto;
+    min-width: 85px;
+    padding: 12px;
 }
 
 .recovery-title {
@@ -215,19 +314,61 @@ td {
     text-decoration: underline;
 }
 
-.password-container {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+@media (max-width: 850px) {
+    .dashboard {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .graficos {
+        grid-template-columns: 1fr;
+    }
+
+    .grafico-box canvas {
+        max-height: 350px;
+    }
 }
 
-.password-container input {
-    flex: 1;
-    min-width: 0;
-}
+@media (max-width: 600px) {
+    body {
+        padding: 20px 0;
+    }
 
-.password-container button {
-    width: auto;
-    min-width: 85px;
-    padding: 12px;
+    .card {
+        padding: 18px;
+    }
+
+    .logo h1 {
+        font-size: 28px;
+    }
+
+    .dashboard {
+        grid-template-columns: 1fr;
+    }
+
+    .seccion {
+        padding: 14px;
+    }
+
+    .grafico-box {
+        padding: 14px;
+    }
+
+    .grafico-box h3 {
+        font-size: 15px;
+    }
+
+    .password-container {
+        flex-wrap: wrap;
+    }
+
+    .password-container button {
+        width: 100%;
+    }
+
+    .theme {
+        width: 45px;
+        height: 45px;
+        top: 10px;
+        right: 10px;
+    }
 }
